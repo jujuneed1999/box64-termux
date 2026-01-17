@@ -1,4 +1,4 @@
-name: Build Box64 4.1 for Termux
+name: Build Box64 0.4.0 for Termux
 
 on:
   push:
@@ -33,9 +33,9 @@ jobs:
         sudo apt-get install -y ninja-build
         ./scripts/run-docker.sh ./build-package.sh -h || true
         
-    - name: Clone Box64 v4.1
+    - name: Clone Box64 v0.4.0
       run: |
-        git clone --depth 1 --branch v0.4.1 https://github.com/ptitSeb/box64.git
+        git clone --depth 1 --branch v0.4.0 https://github.com/ptitSeb/box64.git
         
     - name: Create Termux build script
       run: |
@@ -110,17 +110,17 @@ jobs:
         
         # Create tar.gz
         cd termux-package
-        tar czf $GITHUB_WORKSPACE/box64-v4.1-termux-arm64.tar.gz *
+        tar czf $GITHUB_WORKSPACE/box64-v0.4.0-termux-arm64.tar.gz *
         
     - name: Create installation script
       run: |
         cat > install-box64-termux.sh << 'EOF'
         #!/data/data/com.termux/files/usr/bin/bash
         
-        echo "Installing Box64 v4.1 for Termux..."
+        echo "Installing Box64 v0.4.0 for Termux..."
         
         # Extract to Termux prefix
-        tar xzf box64-v4.1-termux-arm64.tar.gz -C $PREFIX/
+        tar xzf box64-v0.4.0-termux-arm64.tar.gz -C $PREFIX/
         
         # Set permissions
         chmod +x $PREFIX/bin/box64
@@ -142,7 +142,7 @@ jobs:
       with:
         name: box64-termux-arm64
         path: |
-          box64-v4.1-termux-arm64.tar.gz
+          box64-v0.4.0-termux-arm64.tar.gz
           install-box64-termux.sh
         retention-days: 30
         
@@ -150,22 +150,22 @@ jobs:
       if: github.event_name == 'push' && github.ref == 'refs/heads/main'
       uses: softprops/action-gh-release@v2
       with:
-        tag_name: v4.1-termux
-        name: Box64 v4.1 for Termux
+        tag_name: v0.4.0-termux
+        name: Box64 v0.4.0 for Termux
         body: |
-          Box64 v4.1 build untuk Termux ARM64
+          Box64 v0.4.0 build untuk Termux ARM64
           
           ## Instalasi:
-          1. Download `box64-v4.1-termux-arm64.tar.gz` dan `install-box64-termux.sh`
+          1. Download `box64-v0.4.0-termux-arm64.tar.gz` dan `install-box64-termux.sh`
           2. Di Termux, jalankan: `bash install-box64-termux.sh`
           
           ## Atau manual:
           ```bash
-          tar xzf box64-v4.1-termux-arm64.tar.gz -C $PREFIX/
+          tar xzf box64-v0.4.0-termux-arm64.tar.gz -C $PREFIX/
           chmod +x $PREFIX/bin/box64
           ```
         files: |
-          box64-v4.1-termux-arm64.tar.gz
+          box64-v0.4.0-termux-arm64.tar.gz
           install-box64-termux.sh
       env:
         GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
