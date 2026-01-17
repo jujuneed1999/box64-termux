@@ -1,0 +1,114 @@
+name: Build Box64 for Termux
+
+on:
+  push:
+    branches: [ main ]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    
+    steps:
+    - name: Checkout code
+      uses: actions/checkout@v3
+    
+    - name: Setup Android NDK
+      uses: nttld/setup-ndk@v1
+      with:
+        ndk-version: r26d
+        add-to-path: true
+    
+    - name: Install dependencies
+      run: |
+        sudo apt-get update
+        sudo apt-get install -y cmake git build-essential
+    
+    - name: Clone Box64
+      run: |
+        git clone --depth 1 https://github.com/ptitSeb/box64.git
+        cd box64
+        git submodule update --init --recursive
+    
+    - name: Build Box64 for Android ARM64
+      run: |
+        cd box64
+        mkdir build
+        cd build
+        
+        # Setup Android NDK toolchain
+        export ANDROID_NDK_HOME=$ANDROID_NDK_LATEST_HOME
+        export TOOLCHAIN=$ANDROID_NDK_HOME/toolchains/llvm/prebuilt/linux-x86_64
+        export TARGET=aarch64-linux-android
+        export API=24
+        export AR=$TOOLCHAIN/bin/llvm-ar
+        export CC=$TOOLCHAIN/bin/$TARGET$API-clang
+        export AS=$CC
+        export CXX=$TOOLCHAIN/bin/$TARGET$API-clang++
+        export LD=$TOOLCHAIN/bin/ld
+        export RANLIB=$TOOLCHAIN/bin/llvm-ranlib
+        export STRIP=$TOOLCHAIN/bin/llvm-strip
+        
+        # Configure and build
+        cmake .. \
+          -DARM_DYNAREC=ON \
+          -DCMAKE_BUILD_TYPE=RelWithDebInfo \
+          -DCMAKE_SYSTEM_NAME=Android \
+          -DCMAKE_SYSTEM_VERSION=$API \
+          -DCMAKE_ANDROID_ARCH_ABI=arm64-v8a \
+          -DCMAKE_ANDROID_NDK=$ANDROID_NDK_HOME \
+          -DCMAKE_C_COMPILER=$CC \
+          -DCMAKE_CXX_COMPILER=$CXX
+        
+        make -j$(nproc)
+    
+    - name: Package Box64
+      run: |
+        cd box64/build
+        mkdir -p box64-termux
+        cp box64 box64-termux/
+        
+        # Buat README
+        cat > box64-termux/README.md << 'EOF'
+        # Box64 for Termux
+        
+        ## Installation
+        ```bash
+        # Copy to Termux bin
+        cp box64 $PREFIX/bin/
+        chmod +x $PREFIX/bin/box64
+        
+        # Test
+        box64 --version
+        ```
+        
+        ## Usage
+        ```bash
+        # Run x86_64 binary
+        box64 ./your-binary
+        
+        # With library path
+        BOX64_LD_LIBRARY_PATH=/path/to/libs box64 ./your-binary
+        ```
+        EOF
+        
+        # Compress
+        tar -czf box64-termux-arm64.tar.gz box64-termux/
+    
+    - name: Get current date
+      id: date
+      run: echo "date=$(date +'%Y%m%d-%H%M')" >> $GITHUB_OUTPUT
+    
+    - name: Create Release
+      uses: softprops/action-gh-release@v1
+      with:
+        tag_name: box64-${{ steps.date.outputs.date }}
+        name: Box64 for Termux ${{ steps.date.outputs.date }}
+        files: box64/build/box64-termux-arm64.tar.gz
+        draft: false
+        prerelease: false
+      env:
+        GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
