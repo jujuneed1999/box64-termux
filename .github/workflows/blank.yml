@@ -15,127 +15,143 @@ jobs:
     - name: Checkout repository
       uses: actions/checkout@v4
       
-    - name: Setup build environment
+    - name: Install build dependencies
       run: |
         sudo apt-get update
-        sudo apt-get install -y wget curl git build-essential cmake python3
-        
-    - name: Download and setup Termux packages
-      run: |
-        # Download termux-packages
-        git clone https://github.com/termux/termux-packages.git
-        cd termux-packages
-        
-    - name: Install Termux build dependencies
-      run: |
-        cd termux-packages
-        # Install dependencies for building
-        sudo apt-get install -y ninja-build
-        ./scripts/run-docker.sh ./build-package.sh -h || true
+        sudo apt-get install -y git cmake build-essential gcc-aarch64-linux-gnu g++-aarch64-linux-gnu
         
     - name: Clone Box64 v0.4.0
       run: |
         git clone --depth 1 --branch v0.4.0 https://github.com/ptitSeb/box64.git
         
-    - name: Create Termux build script
+    - name: Build Box64 for ARM64
       run: |
-        cat > build-box64-termux.sh << 'EOF'
-        #!/bin/bash
-        set -e
-        
-        # Architecture detection
-        ARCH="arm64"
-        
         cd box64
-        mkdir -p build
+        mkdir build
         cd build
         
-        # Configure with CMake for ARM64/Termux
+        # Configure untuk ARM64 dengan cross-compile
         cmake .. \
           -DCMAKE_BUILD_TYPE=RelWithDebInfo \
           -DARM_DYNAREC=ON \
-          -DCMAKE_INSTALL_PREFIX=/data/data/com.termux/files/usr \
-          -DTERMUX=1
+          -DCMAKE_C_COMPILER=aarch64-linux-gnu-gcc \
+          -DCMAKE_CXX_COMPILER=aarch64-linux-gnu-g++ \
+          -DCMAKE_SYSTEM_NAME=Linux \
+          -DCMAKE_SYSTEM_PROCESSOR=aarch64
         
         # Build
         make -j$(nproc)
         
-        # Package
-        make install DESTDIR=../termux-package
+    - name: Create Termux package
+      run: |
+        cd box64/build
+        
+        # Create directory structure
+        mkdir -p termux-package/data/data/com.termux/files/usr/bin
+        mkdir -p termux-package/data/data/com.termux/files/usr/share/box64
+        
+        # Copy binary
+        cp box64 termux-package/data/data/com.termux/files/usr/bin/
+        
+        # Copy docs if exists
+        if [ -d "../docs" ]; then
+          cp -r ../docs/* termux-package/data/data/com.termux/files/usr/share/box64/ 2>/dev/null || true
+        fi
         
         # Create archive
-        cd ../termux-package
-        tar czf ../../box64-termux-arm64.tar.gz *
-        EOF
-        
-        chmod +x build-box64-termux.sh
-        
-    - name: Setup Termux cross-compile environment
-      run: |
-        # Download Android NDK
-        wget https://dl.google.com/android/repository/android-ndk-r26d-linux.zip
-        unzip -q android-ndk-r26d-linux.zip
-        export NDK_PATH=$PWD/android-ndk-r26d
-        
-        # Setup toolchain
-        cat > toolchain.cmake << EOF
-        set(CMAKE_SYSTEM_NAME Android)
-        set(CMAKE_SYSTEM_VERSION 24)
-        set(CMAKE_ANDROID_ARCH_ABI arm64-v8a)
-        set(CMAKE_ANDROID_NDK $NDK_PATH)
-        set(CMAKE_ANDROID_STL_TYPE c++_shared)
-        set(CMAKE_FIND_ROOT_PATH_MODE_PROGRAM NEVER)
-        set(CMAKE_FIND_ROOT_PATH_MODE_LIBRARY ONLY)
-        set(CMAKE_FIND_ROOT_PATH_MODE_INCLUDE ONLY)
-        EOF
-        
-    - name: Build Box64 for Termux
-      run: |
-        export NDK_PATH=$PWD/android-ndk-r26d
-        
-        cd box64
-        mkdir -p build
-        cd build
-        
-        cmake .. \
-          -DCMAKE_TOOLCHAIN_FILE=../../toolchain.cmake \
-          -DCMAKE_BUILD_TYPE=RelWithDebInfo \
-          -DARM_DYNAREC=ON \
-          -DCMAKE_INSTALL_PREFIX=/data/data/com.termux/files/usr
-        
-        make -j$(nproc)
-        
-        # Create package directory
-        make install DESTDIR=$PWD/termux-package
-        
-        # Create tar.gz
         cd termux-package
-        tar czf $GITHUB_WORKSPACE/box64-v0.4.0-termux-arm64.tar.gz *
+        tar czf $GITHUB_WORKSPACE/box64-v0.4.0-termux-arm64.tar.gz data/
         
     - name: Create installation script
       run: |
         cat > install-box64-termux.sh << 'EOF'
         #!/data/data/com.termux/files/usr/bin/bash
         
+        set -e
+        
         echo "Installing Box64 v0.4.0 for Termux..."
         
-        # Extract to Termux prefix
-        tar xzf box64-v0.4.0-termux-arm64.tar.gz -C $PREFIX/
+        # Check architecture
+        ARCH=$(uname -m)
+        if [ "$ARCH" != "aarch64" ]; then
+            echo "Error: This package is for ARM64/aarch64 only"
+            echo "Your architecture: $ARCH"
+            exit 1
+        fi
+        
+        # Extract
+        echo "Extracting files..."
+        tar xzf box64-v0.4.0-termux-arm64.tar.gz -C /
         
         # Set permissions
-        chmod +x $PREFIX/bin/box64
+        chmod +x /data/data/com.termux/files/usr/bin/box64
         
-        # Verify installation
-        if [ -f "$PREFIX/bin/box64" ]; then
-            echo "Box64 installed successfully!"
-            echo "Run 'box64 --version' to verify"
+        # Verify
+        if [ -f "/data/data/com.termux/files/usr/bin/box64" ]; then
+            echo "✓ Box64 installed successfully!"
+            echo ""
+            echo "Test with: box64 --version"
+            box64 --version || true
         else
-            echo "Installation failed!"
+            echo "✗ Installation failed!"
             exit 1
         fi
         EOF
         
         chmod +x install-box64-termux.sh
+        
+    - name: Create README
+      run: |
+        cat > README.md << 'EOF'
+        # Box64 v0.4.0 for Termux
+        
+        Box64 adalah emulator Linux user-space yang memungkinkan menjalankan aplikasi x86_64 di perangkat ARM64.
+        
+        ## Persyaratan
+        - Device ARM64/aarch64
+        - Termux (dari F-Droid)
+        - Android 7.0+
+        
+        ## Instalasi
+        
+        ### Cara 1: Otomatis
+        ```bash
+        bash install-box64-termux.sh
+        ```
+        
+        ### Cara 2: Manual
+        ```bash
+        tar xzf box64-v0.4.0-termux-arm64.tar.gz -C /
+        chmod +x /data/data/com.termux/files/usr/bin/box64
+        ```
+        
+        ## Verifikasi
+        ```bash
+        box64 --version
+        ```
+        
+        ## Penggunaan
+        ```bash
+        box64 /path/to/x86_64/binary
+        ```
+        
+        ## Troubleshooting
+        
+        ### Error: cannot execute binary file
+        - Pastikan device Anda ARM64: `uname -m` (harus menampilkan aarch64)
+        - Pastikan binary yang dijalankan adalah x86_64
+        
+        ### Error: Permission denied
+        ```bash
+        chmod +x /data/data/com.termux/files/usr/bin/box64
+        ```
+        
+        ## Info
+        - Version: 0.4.0
+        - Architecture: ARM64/aarch64
+        - Platform: Termux
+        - Source: https://github.com/ptitSeb/box64
+        EOF
         
     - name: Upload artifacts
       uses: actions/upload-artifact@v4
@@ -144,28 +160,52 @@ jobs:
         path: |
           box64-v0.4.0-termux-arm64.tar.gz
           install-box64-termux.sh
+          README.md
         retention-days: 30
         
     - name: Create Release
       if: github.event_name == 'push' && github.ref == 'refs/heads/main'
       uses: softprops/action-gh-release@v2
       with:
-        tag_name: v0.4.0-termux
-        name: Box64 v0.4.0 for Termux
+        tag_name: v0.4.0-termux-${{ github.run_number }}
+        name: Box64 v0.4.0 for Termux (Build ${{ github.run_number }})
         body: |
-          Box64 v0.4.0 build untuk Termux ARM64
+          ## Box64 v0.4.0 untuk Termux ARM64
           
-          ## Instalasi:
-          1. Download `box64-v0.4.0-termux-arm64.tar.gz` dan `install-box64-termux.sh`
-          2. Di Termux, jalankan: `bash install-box64-termux.sh`
+          ### 📦 Instalasi
           
-          ## Atau manual:
+          **Cara Mudah:**
           ```bash
-          tar xzf box64-v0.4.0-termux-arm64.tar.gz -C $PREFIX/
-          chmod +x $PREFIX/bin/box64
+          # Download kedua file, lalu:
+          bash install-box64-termux.sh
           ```
+          
+          **Cara Manual:**
+          ```bash
+          tar xzf box64-v0.4.0-termux-arm64.tar.gz -C /
+          chmod +x /data/data/com.termux/files/usr/bin/box64
+          ```
+          
+          ### ✅ Verifikasi
+          ```bash
+          box64 --version
+          ```
+          
+          ### 📋 Persyaratan
+          - Device ARM64/aarch64
+          - Termux dari F-Droid
+          - Android 7.0+
+          
+          ### 🚀 Penggunaan
+          ```bash
+          box64 /path/to/x86_64/program
+          ```
+          
+          ---
+          Build #${{ github.run_number }} | Source: [ptitSeb/box64](https://github.com/ptitSeb/box64)
         files: |
           box64-v0.4.0-termux-arm64.tar.gz
           install-box64-termux.sh
+          README.md
       env:
         GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
